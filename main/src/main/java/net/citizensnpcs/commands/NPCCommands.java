@@ -37,6 +37,7 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Ageable;
@@ -125,6 +126,7 @@ import net.citizensnpcs.api.util.Messaging;
 import net.citizensnpcs.api.util.Paginator;
 import net.citizensnpcs.api.util.Placeholders;
 import net.citizensnpcs.api.util.SpigotUtil;
+import net.citizensnpcs.api.util.schedulers.SchedulerAdapter;
 import net.citizensnpcs.commands.TemplateCommands.TemplateCompletions;
 import net.citizensnpcs.commands.gui.NPCConfigurator;
 import net.citizensnpcs.commands.history.CommandHistory;
@@ -3777,13 +3779,36 @@ public class NPCCommands {
 
                 location = args.getSenderLocation();
             }
-            if (args.hasFlag('l') && !Util.isLoaded(location)) {
-                location.getChunk().load();
-            }
-            if (respawn.spawn(location, SpawnReason.COMMAND)) {
-                selector.select(sender, respawn);
-                Messaging.sendTr(sender, Messages.NPC_SPAWNED, respawn.getName());
-            }
+            Location spawnLocation = location;
+            boolean loadChunk = args.hasFlag('l');
+            Location senderBlock = sender instanceof BlockCommandSender
+                    ? ((BlockCommandSender) sender).getBlock().getLocation()
+                    : null;
+            SchedulerAdapter scheduler = CitizensAPI.getScheduler();
+            // Both the explicit chunk load and the load inside spawn() need the destination region.
+            scheduler.checkedRunRegionTask(spawnLocation, () -> {
+                if (respawn.getOwningRegistry().getByUniqueId(respawn.getUniqueId()) != respawn)
+                    return;
+                if (loadChunk && !Util.isLoaded(spawnLocation)) {
+                    spawnLocation.getChunk().load();
+                }
+                if (!respawn.spawn(spawnLocation, SpawnReason.COMMAND))
+                    return;
+
+                Runnable confirm = () -> {
+                    selector.select(sender, respawn);
+                    Messaging.sendTr(sender, Messages.NPC_SPAWNED, respawn.getName());
+                };
+                if (sender instanceof Entity) {
+                    scheduler.checkedRunEntityTask((Entity) sender, confirm);
+                } else if (senderBlock != null) {
+                    scheduler.checkedRunRegionTask(senderBlock, confirm);
+                } else if (SpigotUtil.isFoliaServer() && !Bukkit.isGlobalTickThread()) {
+                    scheduler.runTask(confirm);
+                } else {
+                    confirm.run();
+                }
+            });
         };
 
         if (args.argsLength() > 1) {
