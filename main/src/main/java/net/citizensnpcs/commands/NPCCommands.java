@@ -3803,7 +3803,7 @@ public class NPCCommands {
                     scheduler.checkedRunEntityTask((Entity) sender, confirm);
                 } else if (senderBlock != null) {
                     scheduler.checkedRunRegionTask(senderBlock, confirm);
-                } else if (SpigotUtil.isFoliaServer() && !Bukkit.isGlobalTickThread()) {
+                } else if (SpigotUtil.isFoliaServer()) {
                     scheduler.runTask(confirm);
                 } else {
                     confirm.run();
